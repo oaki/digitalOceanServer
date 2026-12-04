@@ -187,3 +187,11 @@ domains:
       hosted there (31.43.16x.6), not on this droplet, so only this
       subdomain is tracked here and no billing entry applies. A record
       analytics -> 187.7.19.10 at Websupport (moved from the Droplet 2026-11-20).
+  - domain: grafana.saniolabs.com
+    routes_to: "service: grafana-server (port 3012)"
+    droplet_serving: new
+    tls: letsencrypt, issued 2026-12-04 by scripts/deploy-observability.sh --tls
+    notes: >
+      A record grafana -> 187.7.19.10 at Websupport, added 2026-12-04.
+      Baromio observability (ADR-0014, docs/observability.md); login only,
+      sign-up and anonymous access off.

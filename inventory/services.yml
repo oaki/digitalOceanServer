@@ -38,7 +38,7 @@ node_interpreters:
   chess-analysis-v3-worker: /root/.nvm/versions/node/v24.18.1/bin/node
   english-together: /root/.nvm/versions/node/v24.18.1/bin/node
 
-next_free_port: 3011  # 3010 english-together
+next_free_port: 3013  # 3012 grafana; 3011 is taken by chess-analysis-v3-staging's server (found 2026-12-04, not yet tracked here)
 
 # STOPPED 2026-10-31 (pm2 stop + save): server (chess-analysis-api-blue/green) and worker1,
 # i.e. api.chess-analysis.com returns 502. Planned deletion and cleanup around 2026-11-30
@@ -364,6 +364,47 @@ systemd_services:
       Small self-hosted staging instance, deployed and externally verified on
       2026-10-04; monitor the shared 1-vCPU droplet. Host UDP buffers are tuned
       by /etc/sysctl.d/99-livekit.conf.
+
+  # Observability stack (2026-12-04, ADR-0014, runbook docs/observability.md).
+  # apt packages under systemd, not PM2; config only via scripts/deploy-observability.sh.
+  - name: grafana
+    dir: null
+    repo: null   # apt.grafana.com package `grafana`; Baromio dashboards come from oaki/pulseGuard docs/observability/
+    port: 3012
+    bind: 127.0.0.1
+    domain: grafana.saniolabs.com   # A record at Websupport, Let's Encrypt via scripts/deploy-observability.sh --tls (2026-12-04)
+    systemd_unit: grafana-server.service (drop-in grafana-server.service.d/baromio.conf)
+    env_keys:
+      - GF_* (observability/grafana.env -> /etc/grafana/baromio.env)
+      - BAROMIO_PG_HOST, BAROMIO_PG_PORT, BAROMIO_PG_DATABASE, BAROMIO_PG_PASSWORD (optional, /etc/grafana/baromio.secrets.env, VPS only)
+    notes: >
+      Admin user `admin`, password generated on first deploy and kept only in
+      /root/.grafana-admin-password. Dashboards are file-provisioned and
+      read-only in the UI; change them in the pulseGuard repo and redeploy.
+
+  - name: prometheus
+    dir: null
+    repo: null   # Ubuntu package `prometheus`; scrape config from oaki/pulseGuard docs/observability/prometheus/
+    port: 9090
+    bind: 127.0.0.1
+    domain: null
+    systemd_unit: prometheus.service (drop-in prometheus.service.d/baromio.conf, args in /etc/prometheus/baromio.env)
+    env_keys: []
+    notes: >
+      90-day retention, remote-write receiver on for k6 runs on this VPS.
+      Scrapes baromio.io/api/metrics with the bearer token in
+      /etc/prometheus/baromio_metrics_token (0640 root:prometheus); the same
+      value is METRICS_TOKEN in Baromio's production .env.
+
+  - name: prometheus-blackbox-exporter
+    dir: null
+    repo: null   # Ubuntu package; modules from oaki/pulseGuard docs/observability/prometheus/blackbox.yml
+    port: 9115
+    bind: 127.0.0.1
+    domain: null
+    systemd_unit: prometheus-blackbox-exporter.service (drop-in .../baromio.conf)
+    env_keys: []
+    notes: Probes baromio.io pages (2xx) and the REST API (401 without token) every 30 s.
 
 static_sites:
   - name: contexthub
