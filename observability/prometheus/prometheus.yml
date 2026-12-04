@@ -1,0 +1,19 @@
+# Main Prometheus config of the VPS, installed as /etc/prometheus/prometheus.yml by
+# scripts/deploy-observability.sh (ADR-0015). It only sets the host-wide defaults and
+# pulls in one file per project, so no project repo owns the whole file:
+#
+#   /etc/prometheus/scrape.d/host.yml            this repo: node-exporter
+#   /etc/prometheus/scrape.d/baromio.yml         pulseGuard docs/observability/prometheus/prometheus.yml (its scrape_configs)
+#   /etc/prometheus/scrape.d/chess-analysis.yml  this repo: observability/prometheus/scrape.d/chess-analysis.yml
+#   /etc/prometheus/rules.d/chess-analysis.yml   chess-analysis-v3 deploy/observability/prometheus/alerts.yml
+#
+# Start flags (listen address, retention, remote write for k6) are in /etc/prometheus/baromio.env.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules.d/*.yml
+
+scrape_config_files:
+  - /etc/prometheus/scrape.d/*.yml
