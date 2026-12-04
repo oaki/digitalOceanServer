@@ -1,0 +1,12 @@
+# Installed as /etc/grafana/provisioning/dashboards/chess-analysis.yml by scripts/deploy-observability.sh.
+# The JSON comes from chess-analysis-v3 deploy/observability/grafana/dashboards/.
+apiVersion: 1
+
+providers:
+  - name: chess-analysis
+    folder: Chess analysis
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/chess-analysis

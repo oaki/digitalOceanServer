@@ -1,7 +1,7 @@
 # Observability stack as apt packages under systemd, config from two repos
 
 **Date:** 2026-12-04
-**Status:** Accepted
+**Status:** Accepted, point 4 amended by ADR-0015 (main Prometheus config owned here)
 
 ## Context
 

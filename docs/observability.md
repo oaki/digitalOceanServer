@@ -1,8 +1,10 @@
 # Observability: Grafana, Prometheus, blackbox, k6
 
-Grafana at `https://grafana.saniolabs.com` shows whether Baromio
-keeps up: outside probes of baromio.io, the app's own `/api/metrics` and k6
-load-test results. Decision and alternatives: ADR-0014. The Baromio side
+Grafana at `https://grafana.saniolabs.com` is shared by the projects on the
+VPS. For Baromio it shows outside probes of baromio.io, the app's own
+`/api/metrics` and k6 load-test results; for chess-analysis-v3 the API's
+`/v1/ops/prometheus` (production and staging), alerts and k6 runs; for both the
+host itself through node-exporter. Decision and alternatives: ADR-0014. The Baromio side
 (metric names, dashboards, test scenarios) is described in the pulseGuard repo:
 `docs/design-plans/2026-12-04-grafana-observability.md` and its ADR-0066.
 
@@ -13,6 +15,7 @@ load-test results. Decision and alternatives: ADR-0014. The Baromio side
 | Grafana 13 | `grafana-server` | 127.0.0.1:3012 | `/etc/grafana/baromio.env` (from `observability/grafana.env`), `/etc/grafana/baromio.secrets.env` (VPS only), provisioning in `/etc/grafana/provisioning/`, dashboards in `/var/lib/grafana/dashboards/baromio/` |
 | Prometheus 2.53 | `prometheus` | 127.0.0.1:9090 | `/etc/prometheus/prometheus.yml`, args in `/etc/prometheus/baromio.env`, token in `/etc/prometheus/baromio_metrics_token` |
 | blackbox_exporter | `prometheus-blackbox-exporter` | 127.0.0.1:9115 | `/etc/prometheus/blackbox.yml`, args in `/etc/prometheus/blackbox-baromio.env` |
+| node-exporter | `prometheus-node-exporter` | 127.0.0.1:9100 | args in `/etc/prometheus/node-exporter.env` |
 | k6 | CLI only | - | - |
 
 All three daemons are apt packages (Ubuntu for Prometheus and blackbox,
@@ -23,7 +26,23 @@ and package upgrades never prompt. Only nginx exposes anything (Grafana).
 
 ## Where the config comes from
 
-- **This repo, `observability/`**: host settings (Grafana server env, nginx vhost).
+Prometheus reads one main file owned by this repo, which only sets the
+defaults and includes one scrape file per project (ADR-0015):
+
+| File on the VPS | Source |
+|-----------------|--------|
+| `/etc/prometheus/prometheus.yml` | this repo, `observability/prometheus/prometheus.yml` |
+| `/etc/prometheus/scrape.d/host.yml` (job `node`) | this repo, `observability/prometheus/scrape.d/host.yml` |
+| `/etc/prometheus/scrape.d/baromio.yml` | pulseGuard `docs/observability/prometheus/prometheus.yml`, from its `scrape_configs:` line on |
+| `/etc/prometheus/scrape.d/chess-analysis.yml` (jobs `chess_api`, `chess_api_staging`) | this repo, `observability/prometheus/scrape.d/chess-analysis.yml` |
+| `/etc/prometheus/rules.d/chess-analysis.yml` | chess-analysis-v3 `deploy/observability/prometheus/alerts.yml` |
+| Grafana folder *Chess analysis* | provider from this repo (`observability/grafana-dashboards-chess-analysis.yml`), JSON from chess-analysis-v3 `deploy/observability/grafana/dashboards/` |
+
+A new project adds a file to `observability/prometheus/scrape.d/` with job
+names prefixed by the project, and its dashboards and rules from its own repo.
+
+- **This repo, `observability/`**: host settings (main Prometheus config, scrape
+  targets of PM2 services on this host, node-exporter, Grafana server env, nginx vhost).
 - **pulseGuard repo, `docs/observability/`**: `prometheus/prometheus.yml`,
   `prometheus/blackbox.yml`, Grafana datasources and dashboards. They follow
   Baromio's metric names, so they change together with Baromio's code.
@@ -31,8 +50,10 @@ and package upgrades never prompt. Only nginx exposes anything (Grafana).
   there; edit the script, not the JSON.
 
 `scripts/deploy-observability.sh` reads the pulseGuard checkout from
-`$BAROMIO_REPO` (default `~/Sites/pulseGuard`), so deploy from a checkout of
-the version you mean to ship.
+`$BAROMIO_REPO` (default `~/Sites/pulseGuard`) and the chess-analysis-v3
+checkout from `$CHESS_REPO` (default `~/Sites/chess-analysis-v3`), so deploy
+from checkouts of the versions you mean to ship. Without the chess files it
+skips chess-analysis and says so.
 
 ## Deploy or update
 
@@ -63,6 +84,8 @@ Certbot (only if no certificate exists yet). Then add the domain to
 | Baromio metrics token | `/etc/prometheus/baromio_metrics_token` (0640 root:prometheus) | first deploy, `openssl rand -hex 32` |
 | Same token in Baromio | `METRICS_TOKEN` in Baromio's production `.env` (Websupport) | set by hand over FTP; old file kept as `.env.bak-20261204-before-metrics` |
 | PostgreSQL datasource | `/etc/grafana/baromio.secrets.env` (0640 root:grafana) | by hand, see below |
+| chess-analysis scrape tokens | `/etc/prometheus/chess-analysis/api-token`, `api-staging-token` (0640 root:prometheus) | first deploy with chess files, `openssl rand -hex 32` |
+| Same tokens in chess-analysis | `PROMETHEUS_TOKEN` in `/opt/apps/chess-analysis-v3/server/.env` and `/opt/apps/chess-analysis-v3-staging/server/.env` | by hand on the VPS, then `pm2 restart` of that API |
 
 Read the admin password:
 
@@ -113,6 +136,8 @@ ssh -i ~/.ssh/id_ed25519 root@187.7.19.10 'cd /opt/k6-baromio && K6_PROMETHEUS_R
 
 - **Target `baromio_app` down with 401**: token mismatch, see Secrets.
 - **Target `baromio_app` down with 404**: `METRICS_TOKEN` is empty in production.
+- **Target `chess_api` or `chess_api_staging` down with 404 or 401**: `PROMETHEUS_TOKEN`
+  in that API's `server/.env` is empty (404) or differs from the token file (401).
 - **Grafana does not start**: `journalctl -u grafana-server -n 50` and
   `/var/log/grafana/grafana.log`. Port 3012 must be free (3011 belongs to
   chess-analysis-v3-staging).

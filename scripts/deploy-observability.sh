@@ -1,23 +1,30 @@
 #!/usr/bin/env bash
 # Install or update the observability stack on the VPS: Prometheus,
-# blackbox_exporter, Grafana (apt packages under systemd) and k6.
+# blackbox_exporter, node-exporter, Grafana (apt packages under systemd) and k6.
 # Idempotent: rerun after any config or dashboard change.
 #
 # Usage: scripts/deploy-observability.sh [--tls]
 #   --tls   also install the nginx vhost and run Certbot for grafana.saniolabs.com
 #           (DNS A record must already point at the VPS, see docs/adding-a-domain.md)
 #
-# Baromio-specific pieces (scrape targets, blackbox modules, Grafana
-# datasources and dashboards) live in the pulseGuard repo under
-# docs/observability/, because they follow Baromio's metric names. Host pieces
-# (listen addresses, retention, Grafana server settings, nginx) live here in
-# observability/. Runbook: docs/observability.md. Decision: ADR-0014.
+# This repo owns the main prometheus.yml; every project adds its own scrape
+# file to /etc/prometheus/scrape.d/ (ADR-0015). Pieces that follow a project's
+# metric names stay in that project's repo:
+#   Baromio (pulseGuard, docs/observability/): scrape targets, blackbox modules,
+#     Grafana datasources and dashboards.
+#   chess-analysis-v3 (deploy/observability/): alert rules and dashboards; its
+#     scrape targets are host facts (ports, token files) and live here.
+# Host pieces (listen addresses, retention, Grafana server settings, nginx,
+# node-exporter) live here in observability/. Runbook: docs/observability.md.
+# Decisions: ADR-0014, ADR-0015.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 source lib.sh
 
 BAROMIO_REPO="${BAROMIO_REPO:-$HOME/Sites/pulseGuard}"
 SRC="$BAROMIO_REPO/docs/observability"
+CHESS_REPO="${CHESS_REPO:-$HOME/Sites/chess-analysis-v3}"
+CHESS_SRC="$CHESS_REPO/deploy/observability"
 HOST_SRC="$REPO_ROOT/observability"
 DOMAIN="grafana.saniolabs.com"
 VPS_IP="187.7.19.10"
@@ -33,7 +40,23 @@ done
 
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-cp "$SRC/prometheus/prometheus.yml" "$SRC/prometheus/blackbox.yml" "$stage/"
+cp "$HOST_SRC/prometheus/prometheus.yml" "$SRC/prometheus/blackbox.yml" "$stage/"
+cp "$HOST_SRC/prometheus/scrape.d/host.yml" "$stage/scrape-host.yml"
+cp "$HOST_SRC/node-exporter.env" "$stage/"
+# Baromio's file also has a global block; a scrape.d file may hold scrape_configs only.
+sed -n '/^scrape_configs:/,$p' "$SRC/prometheus/prometheus.yml" > "$stage/scrape-baromio.yml"
+[ -s "$stage/scrape-baromio.yml" ] || { echo "no scrape_configs in $SRC/prometheus/prometheus.yml" >&2; exit 1; }
+
+# chess-analysis-v3 is optional: without its checkout (or before its files are on main) it is skipped.
+if [ -f "$CHESS_SRC/prometheus/alerts.yml" ] && [ -f "$CHESS_SRC/grafana/dashboards/chess-api.json" ]; then
+  mkdir "$stage/chess"
+  cp "$HOST_SRC/prometheus/scrape.d/chess-analysis.yml" "$stage/chess/scrape.yml"
+  cp "$CHESS_SRC/prometheus/alerts.yml" "$stage/chess/rules.yml"
+  cp "$HOST_SRC/grafana-dashboards-chess-analysis.yml" "$stage/chess/provider.yml"
+  cp "$CHESS_SRC/grafana/dashboards/"*.json "$stage/chess/"
+else
+  echo "    chess-analysis skipped (no $CHESS_SRC/prometheus/alerts.yml; set CHESS_REPO?)"
+fi
 cp "$SRC/grafana/provisioning/datasources/prometheus.yml" "$stage/ds-prometheus.yml"
 cp "$SRC/grafana/provisioning/datasources/postgres.yml" "$stage/ds-postgres.yml"
 cp "$SRC/grafana/provisioning/dashboards/baromio.yml" "$stage/dashboards-provider.yml"
@@ -56,14 +79,27 @@ install -d -m 0755 /etc/apt/keyrings
 [ -f /etc/apt/keyrings/k6.gpg ] || curl -fsSL https://dl.k6.io/key.gpg | gpg --dearmor -o /etc/apt/keyrings/k6.gpg
 echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
 echo "deb [signed-by=/etc/apt/keyrings/k6.gpg] https://dl.k6.io/deb stable main" > /etc/apt/sources.list.d/k6.list
-if ! dpkg -s prometheus prometheus-blackbox-exporter grafana k6 >/dev/null 2>&1; then
+if ! dpkg -s prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana k6 >/dev/null 2>&1; then
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends prometheus prometheus-blackbox-exporter grafana k6 >/dev/null
+  apt-get install -y -qq --no-install-recommends prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana k6 >/dev/null
 fi
 
-echo "==> Prometheus + blackbox (127.0.0.1 only)"
+echo "==> Prometheus + blackbox + node-exporter (127.0.0.1 only)"
+install -d -m 0755 /etc/prometheus/scrape.d /etc/prometheus/rules.d
 install -m 0644 "$work/prometheus.yml" /etc/prometheus/prometheus.yml
+install -m 0644 "$work/scrape-host.yml" /etc/prometheus/scrape.d/host.yml
+install -m 0644 "$work/scrape-baromio.yml" /etc/prometheus/scrape.d/baromio.yml
 install -m 0644 "$work/blackbox.yml" /etc/prometheus/blackbox.yml
+if [ -d "$work/chess" ]; then
+  install -d -m 0750 -o root -g prometheus /etc/prometheus/chess-analysis
+  for t in api-token api-staging-token; do
+    f=/etc/prometheus/chess-analysis/$t
+    [ -s "$f" ] || (umask 077; openssl rand -hex 32 | tr -d '\n' > "$f")
+    chown root:prometheus "$f"; chmod 0640 "$f"
+  done
+  install -m 0644 "$work/chess/scrape.yml" /etc/prometheus/scrape.d/chess-analysis.yml
+  install -m 0644 "$work/chess/rules.yml" /etc/prometheus/rules.d/chess-analysis.yml
+fi
 if [ ! -s /etc/prometheus/baromio_metrics_token ]; then
   (umask 077; openssl rand -hex 32 > /etc/prometheus/baromio_metrics_token)
 fi
@@ -80,6 +116,9 @@ EOF
 install -d /etc/systemd/system/prometheus.service.d /etc/systemd/system/prometheus-blackbox-exporter.service.d /etc/systemd/system/grafana-server.service.d
 printf '[Service]\nEnvironmentFile=/etc/prometheus/baromio.env\n' > /etc/systemd/system/prometheus.service.d/baromio.conf
 printf '[Service]\nEnvironmentFile=/etc/prometheus/blackbox-baromio.env\n' > /etc/systemd/system/prometheus-blackbox-exporter.service.d/baromio.conf
+install -m 0644 "$work/node-exporter.env" /etc/prometheus/node-exporter.env
+install -d /etc/systemd/system/prometheus-node-exporter.service.d
+printf '[Service]\nEnvironmentFile=/etc/prometheus/node-exporter.env\n' > /etc/systemd/system/prometheus-node-exporter.service.d/host.conf
 
 echo "==> Grafana (127.0.0.1:3012)"
 install -m 0640 -o root -g grafana "$work/grafana.env" /etc/grafana/baromio.env
@@ -96,10 +135,15 @@ fi
 install -m 0644 "$work/dashboards-provider.yml" /etc/grafana/provisioning/dashboards/baromio.yml
 install -d -m 0755 -o grafana -g grafana /var/lib/grafana/dashboards /var/lib/grafana/dashboards/baromio
 install -m 0644 -o grafana -g grafana "$work"/*.json /var/lib/grafana/dashboards/baromio/
+if [ -d "$work/chess" ]; then
+  install -m 0644 "$work/chess/provider.yml" /etc/grafana/provisioning/dashboards/chess-analysis.yml
+  install -d -m 0755 -o grafana -g grafana /var/lib/grafana/dashboards/chess-analysis
+  install -m 0644 -o grafana -g grafana "$work"/chess/*.json /var/lib/grafana/dashboards/chess-analysis/
+fi
 
 systemctl daemon-reload
-systemctl enable -q prometheus prometheus-blackbox-exporter grafana-server
-systemctl restart prometheus prometheus-blackbox-exporter grafana-server
+systemctl enable -q prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana-server
+systemctl restart prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana-server
 
 # First run only: a random admin password, kept on the VPS, never printed.
 if [ ! -s /root/.grafana-admin-password ]; then
@@ -123,8 +167,8 @@ rm -rf "$work"
 
 echo "==> Verify"
 sleep 3
-systemctl is-active prometheus prometheus-blackbox-exporter grafana-server | paste -sd' ' -
-ss -ltn | awk '{print $4}' | grep -E ':(9090|9115|3012)$' | sort | paste -sd' ' -
+systemctl is-active prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana-server | paste -sd' ' -
+ss -ltn | awk '{print $4}' | grep -E ':(9090|9100|9115|3012)$' | sort | paste -sd' ' -
 for i in $(seq 1 60); do curl -fs http://127.0.0.1:3012/api/health >/dev/null && break; sleep 1; done
 curl -s http://127.0.0.1:3012/api/health | tr -d '\n'; echo
 curl -s -u "admin:$(cat /root/.grafana-admin-password)" 'http://127.0.0.1:3012/api/search?type=dash-db' | python3 -c 'import json,sys; print("    dashboards:", ", ".join(d["title"] for d in json.load(sys.stdin)))'

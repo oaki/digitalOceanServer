@@ -1,0 +1,22 @@
+# chess-analysis-v3 API, production (:3007) and staging (:3011), both PM2 on this host.
+# Route GET /v1/ops/prometheus is off (404) until PROMETHEUS_TOKEN is set in that API's
+# server/.env to the content of the token file below. Dashboard and alert rules follow the
+# API's metric names, so they live in the chess-analysis-v3 repo (deploy/observability/).
+scrape_configs:
+  - job_name: chess_api
+    metrics_path: /v1/ops/prometheus
+    scrape_interval: 15s
+    authorization:
+      credentials_file: /etc/prometheus/chess-analysis/api-token
+    static_configs:
+      - targets: ["127.0.0.1:3007"]
+        labels: { env: production }
+
+  - job_name: chess_api_staging
+    metrics_path: /v1/ops/prometheus
+    scrape_interval: 15s
+    authorization:
+      credentials_file: /etc/prometheus/chess-analysis/api-staging-token
+    static_configs:
+      - targets: ["127.0.0.1:3011"]
+        labels: { env: staging }
