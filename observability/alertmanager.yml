@@ -1,0 +1,35 @@
+# Alertmanager of the VPS, installed as /etc/prometheus/alertmanager.yml by
+# scripts/deploy-observability.sh (ADR-0016). Only the serious alerts of the
+# chess-analysis rules go out by e-mail, through the Postfix on this host.
+# Everything else stays visible in Grafana only. Baromio's alerts are
+# Grafana-managed and do not pass through here.
+global:
+  smtp_smarthost: "127.0.0.1:25"
+  # SPF of chess-analysis.com names this host, so the mail passes.
+  smtp_from: "alerty@chess-analysis.com"
+  smtp_require_tls: false
+
+route:
+  receiver: none
+  group_by: [alertname, env]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    - receiver: owner
+      matchers:
+        - alertname=~"ApiDown|ApiHigh5xxRatio|AnalysisQueueStuck|HostDiskLow"
+        - env=~"production|vps"
+
+receivers:
+  - name: none
+  - name: owner
+    email_configs:
+      - to: "pavolbincik@gmail.com"
+        send_resolved: true
+        headers:
+          Subject: '[chess-analysis] {{ if eq .Status "firing" }}PROBLÉM{{ else }}VYRIEŠENÉ{{ end }}: {{ .GroupLabels.alertname }}'
+        html: >-
+          {{ range .Alerts }}<p><b>{{ if eq .Status "firing" }}Problém{{ else }}Vyriešené{{ end }}:</b>
+          {{ .Annotations.summary }}<br>od {{ .StartsAt.Format "2006-01-02 15:04 MST" }}</p>{{ end }}
+          <p><a href="https://grafana.saniolabs.com">Otvoriť Grafanu</a></p>

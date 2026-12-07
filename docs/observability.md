@@ -14,6 +14,7 @@ host itself through node-exporter. Decision and alternatives: ADR-0014. The Baro
 |-----------|------|---------|-------------------|
 | Grafana 13 | `grafana-server` | 127.0.0.1:3012 | `/etc/grafana/baromio.env` (from `observability/grafana.env`), `/etc/grafana/baromio.secrets.env` (VPS only), provisioning in `/etc/grafana/provisioning/`, dashboards in `/var/lib/grafana/dashboards/baromio/` |
 | Prometheus 2.53 | `prometheus` | 127.0.0.1:9090 | `/etc/prometheus/prometheus.yml`, args in `/etc/prometheus/baromio.env`, token in `/etc/prometheus/baromio_metrics_token` |
+| Alertmanager | `prometheus-alertmanager` | 127.0.0.1:9093 | `/etc/prometheus/alertmanager.yml` (from `observability/alertmanager.yml`), args in `/etc/prometheus/alertmanager.env` |
 | blackbox_exporter | `prometheus-blackbox-exporter` | 127.0.0.1:9115 | `/etc/prometheus/blackbox.yml`, args in `/etc/prometheus/blackbox-baromio.env` |
 | node-exporter | `prometheus-node-exporter` | 127.0.0.1:9100 | args in `/etc/prometheus/node-exporter.env` |
 | k6 | CLI only | - | - |
@@ -23,6 +24,18 @@ apt.grafana.com for Grafana, dl.k6.io for k6). Our settings live in systemd
 drop-ins (`/etc/systemd/system/<unit>.service.d/baromio.conf`) that load a
 second `EnvironmentFile`, so the packaged `/etc/default/*` files stay untouched
 and package upgrades never prompt. Only nginx exposes anything (Grafana).
+
+## E-mail alerts
+
+Prometheus sends every firing rule to Alertmanager, which mails only the
+serious ones of chess-analysis (production API down, many 5xx, a user waiting
+for an engine, full disk) to the owner through the host's Postfix (ADR-0016).
+Change the list in `observability/alertmanager.yml` and rerun the deploy. A test
+mail:
+
+```bash
+ssh -i ~/.ssh/id_ed25519 root@187.7.19.10 'amtool --alertmanager.url=http://127.0.0.1:9093 alert add alertname=HostDiskLow env=vps --annotation=summary="Test, nič sa nedeje"'
+```
 
 ## Where the config comes from
 

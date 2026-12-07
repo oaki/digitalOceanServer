@@ -42,7 +42,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 cp "$HOST_SRC/prometheus/prometheus.yml" "$SRC/prometheus/blackbox.yml" "$stage/"
 cp "$HOST_SRC/prometheus/scrape.d/host.yml" "$stage/scrape-host.yml"
-cp "$HOST_SRC/node-exporter.env" "$stage/"
+cp "$HOST_SRC/node-exporter.env" "$HOST_SRC/alertmanager.yml" "$stage/"
 # Baromio's file also has a global block; a scrape.d file may hold scrape_configs only.
 sed -n '/^scrape_configs:/,$p' "$SRC/prometheus/prometheus.yml" > "$stage/scrape-baromio.yml"
 [ -s "$stage/scrape-baromio.yml" ] || { echo "no scrape_configs in $SRC/prometheus/prometheus.yml" >&2; exit 1; }
@@ -79,9 +79,9 @@ install -d -m 0755 /etc/apt/keyrings
 [ -f /etc/apt/keyrings/k6.gpg ] || curl -fsSL https://dl.k6.io/key.gpg | gpg --dearmor -o /etc/apt/keyrings/k6.gpg
 echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
 echo "deb [signed-by=/etc/apt/keyrings/k6.gpg] https://dl.k6.io/deb stable main" > /etc/apt/sources.list.d/k6.list
-if ! dpkg -s prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana k6 >/dev/null 2>&1; then
+if ! dpkg -s prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana k6 prometheus-alertmanager >/dev/null 2>&1; then
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana k6 >/dev/null
+  apt-get install -y -qq --no-install-recommends prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana k6 prometheus-alertmanager >/dev/null
 fi
 
 echo "==> Prometheus + blackbox + node-exporter (127.0.0.1 only)"
@@ -105,6 +105,15 @@ if [ ! -s /etc/prometheus/baromio_metrics_token ]; then
 fi
 chown root:prometheus /etc/prometheus/baromio_metrics_token; chmod 0640 /etc/prometheus/baromio_metrics_token
 promtool check config /etc/prometheus/prometheus.yml >/dev/null
+
+install -m 0644 "$work/alertmanager.yml" /etc/prometheus/alertmanager.yml
+amtool check-config /etc/prometheus/alertmanager.yml >/dev/null
+# No clustering: the default would open a gossip port on every interface.
+cat > /etc/prometheus/alertmanager.env <<'EOF'
+ARGS="--config.file=/etc/prometheus/alertmanager.yml --storage.path=/var/lib/prometheus/alertmanager --web.listen-address=127.0.0.1:9093 --cluster.listen-address="
+EOF
+install -d /etc/systemd/system/prometheus-alertmanager.service.d
+printf '[Service]\nEnvironmentFile=/etc/prometheus/alertmanager.env\n' > /etc/systemd/system/prometheus-alertmanager.service.d/host.conf
 
 # Drop-ins: a later EnvironmentFile wins, so the packaged /etc/default files stay untouched.
 cat > /etc/prometheus/baromio.env <<'EOF'
@@ -142,8 +151,10 @@ if [ -d "$work/chess" ]; then
 fi
 
 systemctl daemon-reload
-systemctl enable -q prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana-server
-systemctl restart prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana-server
+systemctl enable -q prometheus prometheus-alertmanager prometheus-blackbox-exporter prometheus-node-exporter grafana-server
+# On first install the package starts it with its defaults, which fail without a private IP and hit the start limit.
+systemctl reset-failed prometheus-alertmanager 2>/dev/null || true
+systemctl restart prometheus prometheus-alertmanager prometheus-blackbox-exporter prometheus-node-exporter grafana-server
 
 # First run only: a random admin password, kept on the VPS, never printed.
 if [ ! -s /root/.grafana-admin-password ]; then
@@ -167,8 +178,8 @@ rm -rf "$work"
 
 echo "==> Verify"
 sleep 3
-systemctl is-active prometheus prometheus-blackbox-exporter prometheus-node-exporter grafana-server | paste -sd' ' -
-ss -ltn | awk '{print $4}' | grep -E ':(9090|9100|9115|3012)$' | sort | paste -sd' ' -
+systemctl is-active prometheus prometheus-alertmanager prometheus-blackbox-exporter prometheus-node-exporter grafana-server | paste -sd' ' -
+ss -ltn | awk '{print $4}' | grep -E ':(9090|9093|9094|9100|9115|3012)$' | sort | paste -sd' ' -
 for i in $(seq 1 60); do curl -fs http://127.0.0.1:3012/api/health >/dev/null && break; sleep 1; done
 curl -s http://127.0.0.1:3012/api/health | tr -d '\n'; echo
 curl -s -u "admin:$(cat /root/.grafana-admin-password)" 'http://127.0.0.1:3012/api/search?type=dash-db' | python3 -c 'import json,sys; print("    dashboards:", ", ".join(d["title"] for d in json.load(sys.stdin)))'
