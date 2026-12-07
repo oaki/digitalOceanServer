@@ -38,3 +38,18 @@ websites:
     funnels:
       - Signup to paid: */register, sign_up, first_monitor_created, upgrade (30 days)
       - Pricing to sign-up: */pricing, */register, sign_up (24 hours)
+  - domain: donatio.sk
+    website_id: e5e0f5fb-56a7-4bfc-8e4f-d4ef2fde97f2
+    added: 2026-12-07
+    team: Viewers
+    snippet_in: "donatio-web: index.html (branch majitel/analytika, not deployed yet)"
+  - domain: bincik.sk
+    website_id: 76108e33-0248-446f-ae36-9b17083b76bc
+    added: 2026-12-07
+    team: Viewers
+    snippet_in: "bincik.sk: app/UI/@layout.latte (branch feat/analytics, not deployed yet)"
+  - domain: siebi.sk
+    website_id: 5f71bffa-6011-42c5-a66f-d06979cc4b0f
+    added: 2026-12-07
+    team: Viewers
+    snippet_in: "siebi.sk: resources/views/layouts/app.blade.php (branch feat/analytics, not deployed yet)"
