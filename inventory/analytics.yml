@@ -42,14 +42,14 @@ websites:
     website_id: e5e0f5fb-56a7-4bfc-8e4f-d4ef2fde97f2
     added: 2026-12-07
     team: Viewers
-    snippet_in: "donatio-web: index.html (branch majitel/analytika, not deployed yet)"
+    snippet_in: "donatio-web: index.html, deployed 2026-12-07 by FTPS"
   - domain: bincik.sk
     website_id: 76108e33-0248-446f-ae36-9b17083b76bc
     added: 2026-12-07
     team: Viewers
-    snippet_in: "bincik.sk: app/UI/@layout.latte (branch feat/analytics, not deployed yet)"
+    snippet_in: "bincik.sk: app/UI/@layout.latte, deployed 2026-12-07"
   - domain: siebi.sk
     website_id: 5f71bffa-6011-42c5-a66f-d06979cc4b0f
     added: 2026-12-07
     team: Viewers
-    snippet_in: "siebi.sk: resources/views/layouts/app.blade.php (branch feat/analytics, not deployed yet)"
+    snippet_in: "siebi.sk: resources/views/layouts/app.blade.php, deployed 2026-12-07"
