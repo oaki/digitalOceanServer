@@ -1,0 +1,9 @@
+# Lets the Consent Runner's Chrome create user namespaces, so its own sandbox stays on
+# (Ubuntu restricts them by default). Nothing else is granted or restricted here.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile baromio-consent-chrome /opt/consent-runner/.cache/chrome-headless-shell/*/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {
+  userns,
+  include if exists <local/baromio-consent-chrome>
+}

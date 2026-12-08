@@ -94,7 +94,7 @@ Rollback: DNS späť na `165.22.16.160`, `pm2 start` na Droplet. Ak medzitým p�
 | 5 | `call.contexthub.uk`: `videocall-api`, `videocall-web`, `videocall-livekit`, DB `videocall` | Najcitlivejšia vlna (verejné UDP porty, TURN). Cutover mimo hovorov. Certifikát pre LiveKit nainštaluje deploy hook, ktorý sa skopíroval s `/etc/letsencrypt`. Overiť hovor medzi dvoma zariadeniami. |
 | 6 | `siebi.sk` + mail: PHP 8.4 pool, `database.sqlite`, Postfix `virtual_alias_domains` | Najprv overiť príjem na porte 25 zvonku (odchádzajúci port 25 už overený). Pri Cutoveri odstrániť zastaraný `AAAA` záznam `2a03:b0c0:...` z DNS (patrí DigitalOcean) alebo ho nahradiť IPv6 adresou VPS. SPF `v=spf1 mx -all` a MX ostávajú logicky rovnaké. Test: mail na `info@siebi.sk` dorazí do Gmailu. |
 | 7 | `baromio-probe` | V `/etc/baromio-probe/env` je `BAROMIO_ALLOW` s IP Droplet, zmeniť na IP VPS. Pozorovacie stanovisko sa zmení z DigitalOcean Frankfurt na Hostinger, over na strane Baromio. |
-| 8 (voliteľné) | `consent-runner` | Vypnutý od 2026-11-02. Zmeniť `IPAddressDeny` (vlastná verejná IP) v unite, na 26.04 vyriešiť AppArmor profil pre user namespaces. Ak sa nepoužíva, len archivovať unit a `/etc/consent-runner.env`. |
+| 8 (voliteľné) | `consent-runner` | 2026-12-07 nainštalovaný a izolácia overená, ale **vypnutý**: VPS je v Británii a runner smie merať len z EÚ. Pozri [consent-runner/README.md](../consent-runner/README.md). |
 
 ## Fáza 5: dokončenie a vypnutie Droplet
 
